@@ -38,3 +38,11 @@ One line per unfinished day, so a new session knows which hints have already bee
 - Tripped on: in the cost estimate, counted the sort as one loop over the 500 entries; it's about 500 × log₂ 500 ≈ 4,500 comparisons. Also missed that the input is in memory twice (the raw string and the parsed array)
 - Went well: counting and choosing kept separate, so part 2 was a one-line change; `?? 0` for missing keys; labelled tuple types; numeric sort comparators
 - Revisit: one-pass top 3 with no sort, which throws when two IDs tie at the cutoff; min-heap (for top-k when k is large)
+
+## Day 02
+
+- Concepts met: wrapping around a cycle with `%` (modular arithmetic), including JS `%` keeping the sign of a negative (`((x % n) + n) % n`); "always take the furthest move" collapsing into one fixed order (greedy algorithm → sort with a custom comparator, pinning one value first); summing neighbour pairs with `reduce`
+- Help used: part 1 hint 4/4 (started at rung 4, having named modulo themselves), debug 2/3; part 2 none on the approach (comparator syntax for pinning a value, on toy data). Direct TS help: `as const` → literal union type, type guard, `indexOf` vs `findIndex`, `arr[-1]` is `undefined`
+- Tripped on: subtracting the indices in the wrong order (measured the loop backwards); `instructions[idx - 1]` on the first step; red sorting last in part 2; space estimate again missed the extra array copies
+- Went well: distance helper reused unchanged in part 2; spotted that the greedy rule is a single fixed order; checked parsing with a type guard instead of a cast
+- Revisit: part 2 by counting colours instead of sorting; the `if`-free 1–6 wrap `((end - start + 5) % 6) + 1`; `sort` mutates in place (prefer `toSorted`)
