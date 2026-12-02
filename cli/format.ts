@@ -101,6 +101,29 @@ function indentBlock(text: string, indent: string): string[] {
   return text.split("\n").map((line) => `${indent}${line}`);
 }
 
+function hasOuterWhitespace(answer: Answer): boolean {
+  return typeof answer === "string" && answer !== answer.trim();
+}
+
+/**
+ * A warning for a number JavaScript cannot be trusted with as an answer, or
+ * undefined when the answer is fine. Puzzle answers are whole numbers, and a
+ * `number` is only exact up to Number.MAX_SAFE_INTEGER (2^53 - 1).
+ *
+ * @example
+ * numberNote(2 ** 53 + 2)   // "past 2^53, precision is lost; use BigInt"
+ * numberNote(42)            // undefined
+ */
+export function numberNote(answer: Answer): string | undefined {
+  if (typeof answer !== "number" || Number.isSafeInteger(answer)) {
+    return undefined;
+  }
+  if (Number.isNaN(answer)) return "NaN is not a number";
+  if (!Number.isFinite(answer)) return "not a finite number";
+  if (!Number.isInteger(answer)) return "not a whole number";
+  return "past 2^53, precision is lost; use BigInt";
+}
+
 export type FormatOptions = {
   paint: Paint;
   /** Repo root, used to shorten paths in stack traces. */
@@ -115,7 +138,9 @@ export type FormatOptions = {
  * @example
  *   ✔ example.txt  42  (0.31ms)
  *   ✖ example.txt  41  expected 42  (0.28ms)
+ *   ✖ example.txt  "42 "  expected "42"  (differs only in whitespace)  (0.28ms)
  *   ? input.txt    1337  (2.10ms)
+ *   ? input.txt    9007199254740992  (2.10ms)  past 2^53, precision is lost; use BigInt
  *   - input.txt    not implemented
  */
 export function formatResult(
@@ -126,6 +151,11 @@ export function formatResult(
   const name = file.padEnd(fileWidth);
   const time = (ms: number) => paint.dim(`(${formatDuration(ms)})`);
   const detail = "      ";
+  /** The end of a one-line result: the time, then a warning if the number needs one. */
+  const tail = (answer: Answer, ms: number) => {
+    const note = numberNote(answer);
+    return note === undefined ? time(ms) : `${time(ms)}  ${paint.dim(note)}`;
+  };
 
   switch (outcome.kind) {
     case "pass":
@@ -139,22 +169,42 @@ export function formatResult(
         ].join("\n");
       }
       const answer = paint.bold(String(outcome.answer));
-      return `  ${mark} ${name}  ${answer}  ${time(outcome.ms)}`;
+      return `  ${mark} ${name}  ${answer}  ${tail(outcome.answer, outcome.ms)}`;
     }
 
     case "fail": {
       const mark = paint.red("✖");
-      if (isMultiline(outcome.answer) || isMultiline(outcome.expected)) {
+      const got = String(outcome.answer);
+      const expected = String(outcome.expected);
+      // "42 " and "42" look the same on screen, so show the quotes.
+      const onlyWhitespace = got.trim() === expected.trim();
+      const quote =
+        onlyWhitespace ||
+        hasOuterWhitespace(outcome.answer) ||
+        hasOuterWhitespace(outcome.expected);
+      const note = onlyWhitespace
+        ? `  ${paint.yellow("(differs only in whitespace)")}`
+        : "";
+
+      if (onlyWhitespace && (isMultiline(got) || isMultiline(expected))) {
+        return [
+          `  ${mark} ${name}${note}  ${time(outcome.ms)}`,
+          `${detail}${paint.red("got:")}      ${JSON.stringify(got)}`,
+          `${detail}${paint.dim("expected:")} ${JSON.stringify(expected)}`,
+        ].join("\n");
+      }
+      if (isMultiline(got) || isMultiline(expected)) {
         return [
           `  ${mark} ${name}  ${time(outcome.ms)}`,
           `${detail}${paint.red("got:")}`,
-          ...indentBlock(String(outcome.answer), detail),
+          ...indentBlock(got, detail),
           `${detail}${paint.dim("expected:")}`,
-          ...indentBlock(String(outcome.expected), detail),
+          ...indentBlock(expected, detail),
         ].join("\n");
       }
-      const answer = paint.red(paint.bold(String(outcome.answer)));
-      return `  ${mark} ${name}  ${answer}  expected ${paint.bold(String(outcome.expected))}  ${time(outcome.ms)}`;
+      const show = (text: string) => (quote ? JSON.stringify(text) : text);
+      const answer = paint.red(paint.bold(show(got)));
+      return `  ${mark} ${name}  ${answer}  expected ${paint.bold(show(expected))}${note}  ${tail(outcome.answer, outcome.ms)}`;
     }
 
     case "todo":

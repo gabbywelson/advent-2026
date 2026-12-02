@@ -26,6 +26,8 @@ Usage
   bun aoc fetch [day]       Download input.txt and puzzle.md for a day
   bun aoc help              Show this help
 
+  Run it from the repository root: that is where .env and bunfig.toml are read.
+
 Run options
   -p, --part <1|2>   Run only that part
   -e, --example      Examples only (skip input.txt)
@@ -36,8 +38,11 @@ Fetch options
   -f, --force        Refresh puzzle.md even if it was fetched in the last minute
 
 Day
-  A number from 1 to ${MAX_DAY}. Without one: today's puzzle during December
-  (US Eastern time) if its folder exists, otherwise the newest folder in days/.
+  A number from 1 to ${MAX_DAY}. Without one:
+    run, fetch   today's puzzle during December (US Eastern time) if its folder
+                 exists, otherwise the newest folder in days/
+    new          today's puzzle during December, otherwise the day after the
+                 newest folder in days/
 
 Result marks
   ✔ matches the expected answer     ✖ differs from the expected answer
@@ -45,8 +50,9 @@ Result marks
   ! threw an error                  ○ skipped
 
 Environment (.env is loaded automatically)
-  AOC_SESSION      adventofcode.com session cookie, needed to download input.txt
-  AOC_YEAR         Event year (default 2026)
+  AOC_SESSION      adventofcode.com session cookie: needed to download input.txt
+                   and the part 2 text of puzzle.md
+  AOC_YEAR         Event year, from 2015 to this year (default 2026)
   AOC_USER_AGENT   User-Agent sent to adventofcode.com (add a way to contact you)
 `;
 
@@ -63,7 +69,6 @@ type Flags = {
   input: boolean;
   watch: boolean;
   force: boolean;
-  help: boolean;
 };
 
 const SHORT_FLAGS: Record<string, string> = {
@@ -75,17 +80,30 @@ const SHORT_FLAGS: Record<string, string> = {
   h: "--help",
 };
 
+/** Long flags that are on or off, and so cannot be given a value. */
+const BOOLEAN_FLAGS = new Set([
+  "--example",
+  "--examples",
+  "--input",
+  "--watch",
+  "--force",
+  "--help",
+]);
+
+const SUBCOMMANDS = ["new", "fetch"];
+
 /**
  * Rewrite short flags to their long form so one loop can handle both:
  * "-ew" -> "--example", "--watch";  "-p2" -> "--part", "2";  "--part=2" -> "--part", "2".
+ * Any other "--flag=value" is left whole, so it can be reported as it was typed.
  */
 function expand(argv: string[]): string[] {
   const out: string[] = [];
   for (const arg of argv) {
-    if (arg.startsWith("--")) {
-      const equals = arg.indexOf("=");
-      if (equals === -1) out.push(arg);
-      else out.push(arg.slice(0, equals), arg.slice(equals + 1));
+    if (arg.startsWith("--part=")) {
+      out.push("--part", arg.slice("--part=".length));
+    } else if (arg.startsWith("--")) {
+      out.push(arg);
     } else if (/^-[a-zA-Z]/.test(arg)) {
       for (let i = 1; i < arg.length; i++) {
         const letter = arg[i];
@@ -120,11 +138,13 @@ export function parseArgs(argv: string[]): Command {
     input: false,
     watch: false,
     force: false,
-    help: false,
   };
   const positional: string[] = [];
 
   const args = expand(argv);
+  // Asking for help wins over anything else that is wrong with the line.
+  if (args.includes("--help") || args[0] === "help") return { kind: "help" };
+
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     switch (arg) {
@@ -151,20 +171,31 @@ export function parseArgs(argv: string[]): Command {
       case "--force":
         flags.force = true;
         break;
-      case "--help":
-        flags.help = true;
-        break;
-      default:
+      default: {
+        const flag = arg.split("=")[0];
+        if (arg.includes("=") && BOOLEAN_FLAGS.has(flag)) {
+          return error(`${flag} takes no value`);
+        }
         if (arg.startsWith("-")) return error(`Unknown option "${arg}"`);
         positional.push(arg);
+      }
     }
   }
 
-  if (flags.help || positional[0] === "help") return { kind: "help" };
+  if (positional.includes("help")) return { kind: "help" };
 
   const first = positional[0];
-  const isSubcommand = first === "new" || first === "fetch";
+  const isSubcommand = SUBCOMMANDS.includes(first);
   const rest = isSubcommand ? positional.slice(1) : positional;
+
+  // "bun aoc 5 new": right words, wrong order.
+  const misplaced = rest.find((word) => SUBCOMMANDS.includes(word));
+  if (misplaced !== undefined && !isSubcommand) {
+    const others = positional.filter((word) => word !== misplaced);
+    return error(
+      `put the command first: ${["bun aoc", misplaced, ...others].join(" ")}`,
+    );
+  }
 
   if (rest.length > 1) {
     return error(`Unexpected extra argument "${rest[1]}"`);

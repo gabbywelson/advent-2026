@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fillTemplate, scaffoldDay } from "./scaffold.ts";
+import { fillTemplate, nextSteps, scaffoldDay } from "./scaffold.ts";
 
 const templateDir = join(import.meta.dir, "template");
 
@@ -72,6 +72,60 @@ describe("scaffoldDay", () => {
     const again = scaffoldDay({ root, templateDir, year: 2026, day: 4 });
     expect(again.created).toEqual(["example.txt"]);
     expect(again.kept).toEqual(["solution.ts", "input.txt"]);
+  });
+});
+
+describe("nextSteps", () => {
+  const base = {
+    year: 2026,
+    day: 4,
+    fetched: "done",
+    hasPuzzle: true,
+  } as const;
+
+  test("with everything downloaded: read, example, expected answer, solve", () => {
+    expect(nextSteps(base)).toEqual([
+      "Read the puzzle: days/04/puzzle.md (or https://adventofcode.com/2026/day/4)",
+      "Paste the example from the puzzle text into days/04/example.txt",
+      "Put the example's expected answer in `cases` at the top of days/04/solution.ts",
+      "Start solving: bun aoc 4 -w",
+    ]);
+  });
+
+  test("step 1 points at puzzle.md whenever the file exists, however the fetch went", () => {
+    for (const fetched of ["done", "failed", "no-session", "locked"] as const) {
+      expect(nextSteps({ ...base, fetched, hasPuzzle: true })[0]).toBe(
+        "Read the puzzle: days/04/puzzle.md (or https://adventofcode.com/2026/day/4)",
+      );
+      expect(nextSteps({ ...base, fetched, hasPuzzle: false })[0]).toBe(
+        "Read the puzzle: https://adventofcode.com/2026/day/4",
+      );
+    }
+  });
+
+  test("without a session, the input is pasted by hand", () => {
+    const steps = nextSteps({ ...base, fetched: "no-session" });
+    expect(steps).toHaveLength(5);
+    expect(steps[3]).toBe(
+      "Paste your input from https://adventofcode.com/2026/day/4/input into days/04/input.txt",
+    );
+  });
+
+  test("a locked day or a failed download says how to try again", () => {
+    expect(nextSteps({ ...base, fetched: "locked" })[3]).toBe(
+      "When it unlocks, download your input and the puzzle text: bun aoc fetch 4",
+    );
+    expect(nextSteps({ ...base, fetched: "failed" })[3]).toContain(
+      "Try again with `bun aoc fetch 4`",
+    );
+  });
+
+  test("always ends with the command that starts the day", () => {
+    for (const fetched of ["done", "failed", "no-session", "locked"] as const) {
+      expect(nextSteps({ ...base, fetched }).at(-1)).toBe(
+        "Start solving: bun aoc 4 -w",
+      );
+    }
   });
 });
 

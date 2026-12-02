@@ -3,13 +3,31 @@
  *
  * Parsing only. Nothing here solves anything (see lib/README.md).
  *
- * Every helper copes with Windows line endings (CRLF) and with the trailing
- * newline that puzzle files end with, so you never have to think about them.
+ * Line endings: `lines`, `blocks`, `chars`, `splitOn`, `intRows` and the grid
+ * helpers all start with `normaliseNewlines`, so Windows line endings (CRLF)
+ * and the trailing newline that puzzle files end with never reach you.
+ * `ints`, `digits` and `words` skip over whitespace of every kind, so they do
+ * not need to.
  */
 
-/** CRLF -> LF, and drop the newline(s) at the very end. */
-function normalise(input: string): string {
-  return input.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
+/**
+ * CRLF (and a lone CR) -> LF, and drop the newline(s) at the very end.
+ * Everything else stays, including spaces at the end of the last line.
+ *
+ * `bun aoc` does this to every file before a solution sees it, and the
+ * helpers below do it again so they also work on text from anywhere else.
+ *
+ * @example
+ * normaliseNewlines("ab\r\ncd\r\n\r\n")   // "ab\ncd"
+ * normaliseNewlines(" ab \n")              // " ab "
+ */
+export function normaliseNewlines(input: string): string {
+  const text = input.replace(/\r\n?/g, "\n");
+  // Walk back from the end by hand. A pattern such as /\n+$/ re-scans every
+  // run of newlines in the text, which gets slow on large inputs.
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "\n") end--;
+  return text.slice(0, end);
 }
 
 /**
@@ -25,7 +43,7 @@ function normalise(input: string): string {
  * lines("")            // []
  */
 export function lines(input: string): string[] {
-  const text = normalise(input);
+  const text = normaliseNewlines(input);
   return text === "" ? [] : text.split("\n");
 }
 
@@ -41,10 +59,18 @@ export function lines(input: string): string[] {
  * blocks("1 2\n\n\n3 4").map(ints) // [[1, 2], [3, 4]]
  */
 export function blocks(input: string): string[] {
-  const text = normalise(input)
-    .replace(/^(?:[ \t]*\n)+/, "")
-    .replace(/(?:\n[ \t]*)+$/, "");
-  return text.trim() === "" ? [] : text.split(/\n(?:[ \t]*\n)+/);
+  const result: string[] = [];
+  let current: string[] = [];
+  const finishBlock = () => {
+    if (current.length > 0) result.push(current.join("\n"));
+    current = [];
+  };
+  for (const line of lines(input)) {
+    if (/^[ \t]*$/.test(line)) finishBlock();
+    else current.push(line);
+  }
+  finishBlock();
+  return result;
 }
 
 /**
@@ -89,33 +115,39 @@ export function words(input: string): string[] {
 /**
  * The characters of a string, one per element.
  *
- * Splits by Unicode code point, so an emoji stays in one piece. Newlines are
- * characters too: use `grid` for multi-line text.
+ * Splits by Unicode code point, so an emoji stays in one piece. The trailing
+ * newline is dropped, but a newline in the middle is a character like any
+ * other: use `grid` for multi-line text.
  *
  * @example
- * chars("a#.")   // ["a", "#", "."]
+ * chars("a#.\n")   // ["a", "#", "."]
+ * chars("a\nb")    // ["a", "\n", "b"]
  */
 export function chars(input: string): string[] {
-  return Array.from(input);
+  return Array.from(normaliseNewlines(input));
 }
 
 /**
  * Split on a separator (default ",") and trim every piece: CSV-style values.
  *
  * Empty pieces are kept, because position often matters ("a,,c" has three
- * fields). Text that is empty or all whitespace gives `[]`.
+ * fields). Text that is empty or all whitespace gives `[]`. The trailing
+ * newline goes first, so splitting on "\n" does not end with an empty piece.
  *
  * @example
  * splitOn("a, b ,c\n")          // ["a", "b", "c"]
  * splitOn("left -> right", "->") // ["left", "right"]
  * splitOn("a,,c")               // ["a", "", "c"]
+ * splitOn("1\n2\n", "\n")       // ["1", "2"]
  */
 export function splitOn(
   input: string,
   separator: string | RegExp = ",",
 ): string[] {
   if (input.trim() === "") return [];
-  return input.split(separator).map((piece) => piece.trim());
+  return normaliseNewlines(input)
+    .split(separator)
+    .map((piece) => piece.trim());
 }
 
 /**

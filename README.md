@@ -72,7 +72,7 @@ export function part2(input: string): Answer {
 }
 ```
 
-A case with no expected answer still runs and prints what it got, marked `?`. If part 2 has its own example, add a file and limit it to that part: `{ file: "example2.txt", part2: 7, only: 2 }`.
+A case with no expected answer still runs and prints what it got, marked `?`. If part 2 has its own example, add a file and limit it to that part: `{ file: "example2.txt", part2: 7, only: 2 }`. Case files must be `.txt` files in the day's folder, because those are what git ignores.
 
 Anything the solution prints with `console.log` passes straight through, just above the result line of the run that printed it.
 

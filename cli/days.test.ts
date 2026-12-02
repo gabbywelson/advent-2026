@@ -11,6 +11,7 @@ import {
   isUnlocked,
   listDays,
   pad,
+  parseYear,
   puzzleDayToday,
   puzzleUrl,
   unlockTime,
@@ -37,6 +38,47 @@ describe("paths", () => {
 
   test("puzzleUrl does not pad the day", () => {
     expect(puzzleUrl(2026, 3)).toBe("https://adventofcode.com/2026/day/3");
+  });
+});
+
+describe("parseYear", () => {
+  const now = new Date("2026-12-01T12:00:00Z");
+
+  test("accepts every event from 2015 to the current year", () => {
+    expect(parseYear("2015", now)).toBe(2015);
+    expect(parseYear("2020", now)).toBe(2020);
+    expect(parseYear("2026", now)).toBe(2026);
+  });
+
+  test("rejects years before the first event and years still to come", () => {
+    expect(parseYear("2014", now)).toBeUndefined();
+    expect(parseYear("2027", now)).toBeUndefined();
+    expect(parseYear("9999", now)).toBeUndefined();
+  });
+
+  test("must be exactly four digits", () => {
+    for (const text of [
+      "26",
+      "02026",
+      "20266",
+      "2026.0",
+      "2.026e3",
+      "0x7ea",
+      " 2026",
+      "2026 ",
+      "twenty",
+      "",
+    ]) {
+      expect(parseYear(text, now)).toBeUndefined();
+    }
+  });
+
+  test("the current year is New York's, not UTC's", () => {
+    // 03:00 UTC on 1 January 2027 is still 31 December 2026 in New York.
+    const newYearsEve = new Date("2027-01-01T03:00:00Z");
+    expect(parseYear("2027", newYearsEve)).toBeUndefined();
+    expect(parseYear("2026", newYearsEve)).toBe(2026);
+    expect(parseYear("2027", new Date("2027-01-01T06:00:00Z"))).toBe(2027);
   });
 });
 

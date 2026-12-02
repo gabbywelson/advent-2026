@@ -4,6 +4,7 @@ import {
   type FormatOptions,
   formatDuration,
   formatResult,
+  numberNote,
   painter,
   relativisePaths,
   shouldUseColor,
@@ -120,6 +121,30 @@ describe("relativisePaths", () => {
   });
 });
 
+describe("numberNote", () => {
+  test("says nothing about answers JavaScript holds exactly", () => {
+    for (const answer of [0, 42, -7, Number.MAX_SAFE_INTEGER, 10n ** 30n]) {
+      expect(numberNote(answer)).toBeUndefined();
+    }
+    expect(numberNote("9007199254740993")).toBeUndefined();
+    expect(numberNote(undefined)).toBeUndefined();
+  });
+
+  test("flags a number past 2^53 and points at BigInt", () => {
+    expect(numberNote(Number.MAX_SAFE_INTEGER + 1)).toBe(
+      "past 2^53, precision is lost; use BigInt",
+    );
+    expect(numberNote(-(2 ** 60))).toContain("BigInt");
+  });
+
+  test("flags NaN, Infinity and fractions, each in its own words", () => {
+    expect(numberNote(Number.NaN)).toBe("NaN is not a number");
+    expect(numberNote(Number.POSITIVE_INFINITY)).toBe("not a finite number");
+    expect(numberNote(Number.NEGATIVE_INFINITY)).toBe("not a finite number");
+    expect(numberNote(2.5)).toBe("not a whole number");
+  });
+});
+
 describe("formatResult", () => {
   test("pass", () => {
     expect(
@@ -135,6 +160,114 @@ describe("formatResult", () => {
         plain,
       ),
     ).toBe("  ✖ example.txt  41  expected 42  (2.00ms)");
+  });
+
+  test("an unsafe number gets a note after the time, whatever the verdict", () => {
+    const big = 2 ** 53 + 2;
+    const note = "past 2^53, precision is lost; use BigInt";
+    expect(
+      formatResult(
+        "input.txt",
+        { kind: "unchecked", answer: big, ms: 2 },
+        plain,
+      ),
+    ).toBe(`  ? input.txt    9007199254740994  (2.00ms)  ${note}`);
+    expect(
+      formatResult("input.txt", { kind: "pass", answer: big, ms: 2 }, plain),
+    ).toEndWith(`(2.00ms)  ${note}`);
+    expect(
+      formatResult(
+        "example.txt",
+        { kind: "fail", answer: 0.1 + 0.2, expected: 1, ms: 2 },
+        plain,
+      ),
+    ).toEndWith("expected 1  (2.00ms)  not a whole number");
+    expect(
+      formatResult(
+        "example.txt",
+        { kind: "unchecked", answer: Number.NaN, ms: 2 },
+        plain,
+      ),
+    ).toBe("  ? example.txt  NaN  (2.00ms)  NaN is not a number");
+  });
+
+  test("the note is dimmed, and safe answers have none", () => {
+    const colour: FormatOptions = { ...plain, paint: painter(true) };
+    expect(
+      formatResult(
+        "input.txt",
+        { kind: "unchecked", answer: 2 ** 60, ms: 2 },
+        colour,
+      ),
+    ).toEndWith("\x1b[2mpast 2^53, precision is lost; use BigInt\x1b[22m");
+    expect(
+      formatResult(
+        "input.txt",
+        { kind: "pass", answer: 2n ** 60n, ms: 2 },
+        plain,
+      ),
+    ).toBe("  ✔ input.txt    1152921504606846976  (2.00ms)");
+  });
+
+  test("a mismatch that is only whitespace shows both values quoted", () => {
+    expect(
+      formatResult(
+        "example.txt",
+        { kind: "fail", answer: "42 ", expected: "42", ms: 2 },
+        plain,
+      ),
+    ).toBe(
+      '  ✖ example.txt  "42 "  expected "42"  (differs only in whitespace)  (2.00ms)',
+    );
+    expect(
+      formatResult(
+        "example.txt",
+        { kind: "fail", answer: "abc", expected: " abc", ms: 2 },
+        plain,
+      ),
+    ).toBe(
+      '  ✖ example.txt  "abc"  expected " abc"  (differs only in whitespace)  (2.00ms)',
+    );
+    // A number against a padded string is the same trap.
+    expect(
+      formatResult(
+        "example.txt",
+        { kind: "fail", answer: 42, expected: "42\n", ms: 2 },
+        plain,
+      ),
+    ).toBe(
+      [
+        "  ✖ example.txt  (differs only in whitespace)  (2.00ms)",
+        '      got:      "42"',
+        '      expected: "42\\n"',
+      ].join("\n"),
+    );
+  });
+
+  test("outer whitespace is quoted even when more than whitespace differs", () => {
+    expect(
+      formatResult(
+        "example.txt",
+        { kind: "fail", answer: "41 ", expected: "42", ms: 2 },
+        plain,
+      ),
+    ).toBe('  ✖ example.txt  "41 "  expected "42"  (2.00ms)');
+  });
+
+  test("a multi-line mismatch that is only whitespace is quoted too", () => {
+    expect(
+      formatResult(
+        "example.txt",
+        { kind: "fail", answer: "#.\n.#\n", expected: "#.\n.#", ms: 1 },
+        plain,
+      ),
+    ).toBe(
+      [
+        "  ✖ example.txt  (differs only in whitespace)  (1.00ms)",
+        '      got:      "#.\\n.#\\n"',
+        '      expected: "#.\\n.#"',
+      ].join("\n"),
+    );
   });
 
   test("unchecked pads short file names so answers line up", () => {

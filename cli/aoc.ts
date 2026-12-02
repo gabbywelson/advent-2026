@@ -12,21 +12,29 @@
  * Failures set process.exitCode instead.
  */
 
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { type Command, HELP, parseArgs, runArgs } from "./args.ts";
 import {
+  dateInNewYork,
   dayDir,
   defaultDay,
   defaultNewDay,
+  FIRST_YEAR,
   listDays,
   pad,
-  puzzleUrl,
+  parseYear,
 } from "./days.ts";
-import { DEFAULT_USER_AGENT, fetchDay } from "./fetch.ts";
+import {
+  cleanSession,
+  DEFAULT_USER_AGENT,
+  type FetchStatus,
+  fetchDay,
+  lockedNotice,
+} from "./fetch.ts";
 import { type Paint, painter, shouldUseColor } from "./format.ts";
 import { runDay } from "./run.ts";
-import { scaffoldDay } from "./scaffold.ts";
+import { nextSteps, scaffoldDay } from "./scaffold.ts";
 import { startWatching, WATCH_ENV } from "./watch.ts";
 
 type Context = {
@@ -114,7 +122,9 @@ async function fetchCommand(
     force: command.force,
     http: fetch,
   });
-  if (status !== "done") process.exitCode = 1;
+  // "no-session" is not a failure: pasting the input by hand is a normal way
+  // to work. Asking for a puzzle that is not out yet is.
+  if (status === "locked" || status === "failed") process.exitCode = 1;
 }
 
 async function newCommand(
@@ -132,6 +142,24 @@ async function newCommand(
     day,
   });
 
+  if (result.created.length === 0) {
+    write(
+      `Day ${day} (${year}) is already set up in ${folder}. Start solving: bun aoc ${day} -w`,
+    );
+    // A folder made before the puzzle unlocked still needs its downloads.
+    const input = join(result.dir, "input.txt");
+    const hasInput =
+      existsSync(input) && readFileSync(input, "utf8").trim() !== "";
+    if (!hasInput || !existsSync(join(result.dir, "puzzle.md"))) {
+      write(
+        paint.dim(
+          `Its input or puzzle text is still missing: bun aoc fetch ${day}`,
+        ),
+      );
+    }
+    return;
+  }
+
   write(paint.bold(`Day ${day} (${year}) in ${relative(root, result.dir)}`));
   for (const name of result.created) {
     write(`  ${paint.green("+")} ${folder}/${name}`);
@@ -141,30 +169,22 @@ async function newCommand(
   }
 
   // Only talk to the site when there is a session to fetch the input with.
-  const fetched =
-    context.session === undefined
-      ? "no-session"
-      : await fetchDay({ ...context, day, force: false, http: fetch });
+  // Without one, still say so if the puzzle is not out yet.
+  let fetched: FetchStatus;
+  if (context.session !== undefined) {
+    fetched = await fetchDay({ ...context, day, force: false, http: fetch });
+  } else {
+    const locked = lockedNotice(year, day, now);
+    if (locked !== undefined) write(paint.yellow(locked));
+    fetched = locked === undefined ? "no-session" : "locked";
+  }
+  // The folder is ready either way, so a puzzle that is simply not out yet is
+  // fine here. A download that was tried and went wrong is not.
+  if (fetched === "failed") process.exitCode = 1;
 
-  const url = puzzleUrl(year, day);
-  const inputStep = {
-    done: undefined,
-    locked: `When it unlocks, download your input and the puzzle text: bun aoc fetch ${day}`,
-    incomplete: `Something could not be downloaded (see above). Try again with \`bun aoc fetch ${day}\`, or paste your input into ${folder}/input.txt`,
-    "no-session": `Paste your input from ${url}/input into ${folder}/input.txt`,
-  }[fetched];
-
-  const steps = [
-    fetched === "done"
-      ? `Read the puzzle: ${folder}/puzzle.md (or ${url})`
-      : `Read the puzzle: ${url}`,
-    `Paste the example from the puzzle text into ${folder}/example.txt`,
-    `Put the example's expected answer in \`cases\` at the top of ${folder}/solution.ts`,
-    ...(inputStep === undefined ? [] : [inputStep]),
-    `Start solving: bun aoc ${day} -w`,
-  ];
+  const hasPuzzle = existsSync(join(result.dir, "puzzle.md"));
   write("\nNext steps");
-  steps.forEach((step, index) => {
+  nextSteps({ year, day, fetched, hasPuzzle }).forEach((step, index) => {
     write(`  ${index + 1}. ${step}`);
   });
 
@@ -193,11 +213,14 @@ async function main(): Promise<void> {
     return;
   }
 
+  const now = new Date();
   const yearSetting = setting("AOC_YEAR") ?? "2026";
-  const year = Number(yearSetting);
-  if (!Number.isInteger(year) || year < 2015) {
+  const year = parseYear(yearSetting, now);
+  if (year === undefined) {
     write(
-      paint.red(`AOC_YEAR must be a year such as 2026 (got "${yearSetting}")`),
+      paint.red(
+        `AOC_YEAR must be a four-digit year from ${FIRST_YEAR} to ${dateInNewYork(now).year} (got "${yearSetting}")`,
+      ),
     );
     process.exitCode = 1;
     return;
@@ -209,9 +232,9 @@ async function main(): Promise<void> {
   const context: Context = {
     root: existsSync(root) ? realpathSync(root) : root,
     year,
-    session: setting("AOC_SESSION"),
+    session: cleanSession(process.env.AOC_SESSION),
     userAgent: setting("AOC_USER_AGENT") ?? DEFAULT_USER_AGENT,
-    now: new Date(),
+    now,
     paint,
     write,
   };

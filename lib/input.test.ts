@@ -9,9 +9,37 @@ import {
   intRows,
   ints,
   lines,
+  normaliseNewlines,
   splitOn,
   words,
 } from "./input.ts";
+
+describe("normaliseNewlines", () => {
+  test("turns CRLF and lone CR into LF", () => {
+    expect(normaliseNewlines("a\r\nb\rc")).toBe("a\nb\nc");
+  });
+
+  test("drops every newline at the end, and nothing else", () => {
+    expect(normaliseNewlines("a\nb\n")).toBe("a\nb");
+    expect(normaliseNewlines("a\r\n\r\n\n")).toBe("a");
+    expect(normaliseNewlines(" a \n\n b\t \n")).toBe(" a \n\n b\t ");
+    expect(normaliseNewlines("\n\na")).toBe("\n\na");
+  });
+
+  test("empty and newline-only text become the empty string", () => {
+    expect(normaliseNewlines("")).toBe("");
+    expect(normaliseNewlines("\n\r\n\r")).toBe("");
+  });
+
+  test("stays fast when the text is mostly newlines", () => {
+    // A /\n+$/ pattern takes seconds on this: it re-scans each run of
+    // newlines from every position inside it.
+    const text = `${"\n".repeat(200_000)}x`;
+    const start = performance.now();
+    expect(normaliseNewlines(text)).toBe(text);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+});
 
 describe("lines", () => {
   test("splits on newlines and ignores the trailing one", () => {
@@ -54,6 +82,16 @@ describe("blocks", () => {
 
   test("ignores blank lines before and after", () => {
     expect(blocks("\n\na\n\nb\n\n\n")).toEqual(["a", "b"]);
+  });
+
+  test("ignores whitespace-only lines before and after", () => {
+    expect(blocks("  \n\t\na\n\nb\n  \n")).toEqual(["a", "b"]);
+    expect(blocks("a\n\nb\n \n\t\n")).toEqual(["a", "b"]);
+    expect(blocks("a\n  ")).toEqual(["a"]);
+  });
+
+  test("keeps spaces at the end of a block's last line", () => {
+    expect(blocks("a \n\nb  \n")).toEqual(["a ", "b  "]);
   });
 
   test("keeps indentation inside a block", () => {
@@ -126,6 +164,15 @@ describe("chars", () => {
     expect(chars("a b")).toEqual(["a", " ", "b"]);
     expect(chars("a🎄")).toEqual(["a", "🎄"]);
   });
+
+  test("drops the trailing newline, like the other helpers", () => {
+    expect(chars("ab\n")).toEqual(["a", "b"]);
+    expect(chars("ab\r\n\r\n")).toEqual(["a", "b"]);
+  });
+
+  test("a newline in the middle is a character, and CRLF is one newline", () => {
+    expect(chars("a\r\nb")).toEqual(["a", "\n", "b"]);
+  });
 });
 
 describe("splitOn", () => {
@@ -147,6 +194,16 @@ describe("splitOn", () => {
   test("empty input has no pieces", () => {
     expect(splitOn("")).toEqual([]);
     expect(splitOn(" \n")).toEqual([]);
+  });
+
+  test("splitting on newlines does not end with an empty piece", () => {
+    expect(splitOn("1\n2\n", "\n")).toEqual(["1", "2"]);
+    expect(splitOn("1\r\n2\r\n\r\n", "\n")).toEqual(["1", "2"]);
+    expect(splitOn("a: 1\r\nb: 2\r\n", /\n/)).toEqual(["a: 1", "b: 2"]);
+  });
+
+  test("an empty last field survives the trailing newline", () => {
+    expect(splitOn("a,b,\n")).toEqual(["a", "b", ""]);
   });
 });
 

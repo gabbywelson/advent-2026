@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseArgs, parseDay, runArgs } from "./args.ts";
+import { HELP, parseArgs, parseDay, runArgs } from "./args.ts";
 
 describe("parseDay", () => {
   test("accepts 1 to 25, with or without a leading zero", () => {
@@ -116,6 +116,87 @@ describe("parseArgs: new, fetch, help", () => {
   test("help in all its spellings", () => {
     for (const argv of [["help"], ["-h"], ["--help"], ["3", "--help"]]) {
       expect(parseArgs(argv)).toEqual({ kind: "help" });
+    }
+  });
+
+  test("asking for help wins over anything else wrong with the line", () => {
+    for (const argv of [
+      ["--nope", "--help"],
+      ["--help", "--nope"],
+      ["-p", "9", "-h"],
+      ["-xh"],
+      ["banana", "1", "2", "-h"],
+      ["new", "5", "-w", "--help"],
+      ["help", "--nope"],
+      ["3", "help"],
+    ]) {
+      expect(parseArgs(argv)).toEqual({ kind: "help" });
+    }
+  });
+
+  test("a command that is not first says where it goes", () => {
+    expect(parseArgs(["5", "new"])).toEqual({
+      kind: "error",
+      message: "put the command first: bun aoc new 5",
+    });
+    expect(parseArgs(["5", "fetch", "-f"])).toEqual({
+      kind: "error",
+      message: "put the command first: bun aoc fetch 5",
+    });
+    expect(parseArgs(["-w", "07", "new"])).toMatchObject({
+      message: "put the command first: bun aoc new 07",
+    });
+  });
+
+  test("an on/off flag given a value says so, instead of blaming the day", () => {
+    expect(parseArgs(["--watch=false"])).toEqual({
+      kind: "error",
+      message: "--watch takes no value",
+    });
+    expect(parseArgs(["3", "--example=1"])).toMatchObject({
+      message: "--example takes no value",
+    });
+    expect(parseArgs(["fetch", "--force=true"])).toMatchObject({
+      message: "--force takes no value",
+    });
+    expect(parseArgs(["--input="])).toMatchObject({
+      message: "--input takes no value",
+    });
+    // Not a flag at all: still an unknown option, shown as it was typed.
+    expect(parseArgs(["--nope=1"])).toEqual({
+      kind: "error",
+      message: 'Unknown option "--nope=1"',
+    });
+  });
+});
+
+describe("HELP", () => {
+  test("says what each command does without a day", () => {
+    const day = HELP.slice(
+      HELP.indexOf("\nDay\n"),
+      HELP.indexOf("\nResult marks"),
+    );
+    expect(day).toMatch(/run, fetch\s+today's puzzle during December/);
+    expect(day).toContain("otherwise the newest folder in days/");
+    expect(day).toMatch(
+      /new\s+today's puzzle during December, otherwise the day after/,
+    );
+  });
+
+  test("says where to run it from, and why", () => {
+    expect(HELP).toContain("from the repository root");
+    expect(HELP).toContain(".env and bunfig.toml");
+  });
+
+  test("lists every option the parser accepts", () => {
+    for (const flag of [
+      "--part",
+      "--example",
+      "--input",
+      "--watch",
+      "--force",
+    ]) {
+      expect(HELP).toContain(flag);
     }
   });
 });

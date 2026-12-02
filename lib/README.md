@@ -25,20 +25,37 @@ code into a new file here (with a test next to it).
 
 ## input.ts at a glance
 
-| Helper               | Gives you                                                  |
-| -------------------- | ---------------------------------------------------------- |
-| `lines(text)`        | `string[]`, one per line                                   |
-| `blocks(text)`       | `string[]`, one per blank-line-separated section           |
-| `ints(text)`         | `number[]`, every integer found (handles negatives)        |
-| `digits(text)`       | `number[]`, every digit character on its own               |
-| `words(text)`        | `string[]`, split on whitespace                            |
-| `chars(text)`        | `string[]`, one per character                              |
-| `splitOn(text, sep)` | `string[]`, split on a separator (default `,`) and trimmed |
-| `intRows(text)`      | `number[][]`, the integers of each line                    |
-| `grid(text)`         | `string[][]`, a grid of characters                         |
-| `gridOf(text, map)`  | `T[][]`, a grid with each character mapped                 |
-| `digitGrid(text)`    | `number[][]`, a grid of single digits                      |
+| Helper                    | Gives you                                                  |
+| ------------------------- | ---------------------------------------------------------- |
+| `lines(text)`             | `string[]`, one per line                                   |
+| `blocks(text)`            | `string[]`, one per blank-line-separated section           |
+| `ints(text)`              | `number[]`, every integer found (handles negatives)        |
+| `digits(text)`            | `number[]`, every digit character on its own               |
+| `words(text)`             | `string[]`, split on whitespace                            |
+| `chars(text)`             | `string[]`, one per character                              |
+| `splitOn(text, sep)`      | `string[]`, split on a separator (default `,`) and trimmed |
+| `intRows(text)`           | `number[][]`, the integers of each line                    |
+| `grid(text)`              | `string[][]`, a grid of characters                         |
+| `gridOf(text, map)`       | `T[][]`, a grid with each character mapped                 |
+| `digitGrid(text)`         | `number[][]`, a grid of single digits                      |
+| `normaliseNewlines(text)` | `string`, CRLF turned into LF and trailing newlines gone   |
 
 Each one has a doc comment with examples in `input.ts`, and its edge cases
 (CRLF, trailing newlines, blank lines, ragged whitespace) are pinned down in
 `input.test.ts`.
+
+### Line endings
+
+`bun aoc` already hands `part1` and `part2` text with LF line endings and no
+newline at the end. The helpers do the same clean-up themselves
+(`normaliseNewlines`), so they behave the same on text from anywhere else:
+
+- `lines`, `blocks`, `chars`, `splitOn`, `intRows` and the three grid helpers
+  turn CRLF into LF and drop trailing newlines before doing anything else. So
+  `chars("ab\n")` is `["a", "b"]`, and `splitOn("1\n2\n", "\n")` has no empty
+  piece at the end.
+- `ints`, `digits` and `words` skip over whitespace of every kind, so line
+  endings never reach their results.
+
+Only newlines are touched. Spaces and tabs stay where they are, because a grid
+can depend on them.

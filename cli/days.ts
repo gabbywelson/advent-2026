@@ -43,6 +43,26 @@ export function dateInNewYork(now: Date): {
   return { year: get("year"), month: get("month"), day: get("day") };
 }
 
+/** The first Advent of Code. */
+export const FIRST_YEAR = 2015;
+
+/**
+ * AOC_YEAR as text -> the event year. It must be exactly four digits and an
+ * event that has started: 2015 up to the current year in New York. Anything
+ * else gives undefined.
+ *
+ * @example
+ * parseYear("2026", new Date("2026-12-01T12:00:00Z"))   // 2026
+ * parseYear("2027", new Date("2026-12-01T12:00:00Z"))   // undefined
+ * parseYear("26", new Date("2026-12-01T12:00:00Z"))     // undefined
+ */
+export function parseYear(text: string, now: Date): number | undefined {
+  if (!/^\d{4}$/.test(text)) return undefined;
+  const year = Number(text);
+  const inRange = year >= FIRST_YEAR && year <= dateInNewYork(now).year;
+  return inRange ? year : undefined;
+}
+
 /** Today's puzzle day, if `now` falls on a puzzle day of the event `year`. */
 export function puzzleDayToday(now: Date, year: number): number | undefined {
   const today = dateInNewYork(now);

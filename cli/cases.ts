@@ -1,6 +1,7 @@
 /** Deciding which cases to run and judging what came back. Pure: no I/O. */
 
 import type { Answer, Case } from "@lib/aoc.ts";
+import { normaliseNewlines } from "@lib/input.ts";
 import type { RunMode } from "./args.ts";
 
 export type Part = 1 | 2;
@@ -14,12 +15,13 @@ export function isInputCase(testCase: Case): boolean {
 
 /**
  * Prepare a file's text for a solution: CRLF becomes LF and trailing newlines
- * are removed. Other whitespace stays, because grids can depend on it.
+ * are removed (the same `normaliseNewlines` the lib/input.ts helpers use).
+ * Other whitespace stays, because grids can depend on it.
  */
 export function normaliseInput(text: string): string {
   // Some editors put an invisible byte-order mark at the very start of a file.
   const withoutBom = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-  return withoutBom.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
+  return normaliseNewlines(withoutBom);
 }
 
 /**
@@ -49,6 +51,16 @@ export function validateCases(
       return {
         ok: false,
         message: `${where}.file must be a file name such as "example.txt"`,
+      };
+    }
+    // A plain name ending in .txt: no folders, no "../", no other extension.
+    if (!/^[^/\\]+\.txt$/.test(file)) {
+      return {
+        ok: false,
+        message: [
+          `${where}.file must be a .txt file name inside the day folder, such as "example.txt" (got ${JSON.stringify(file)}).`,
+          "Only .txt files under days/ are git-ignored, which keeps puzzle text out of the repository.",
+        ].join("\n"),
       };
     }
     if (only !== undefined && only !== 1 && only !== 2) {

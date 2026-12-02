@@ -45,6 +45,37 @@ describe("validateCases", () => {
     expect(result.ok ? "" : result.message).toContain("export a `cases` array");
   });
 
+  test("a case file must be a plain .txt name in the day folder", () => {
+    for (const file of [
+      "example.md",
+      "example",
+      "notes.txt.bak",
+      "../01/input.txt",
+      "sub/example.txt",
+      "sub\\example.txt",
+      "/tmp/example.txt",
+      ".txt/",
+    ]) {
+      const result = validateCases([{ file: "input.txt" }, { file }]);
+      expect(result.ok).toBe(false);
+      const message = result.ok ? "" : result.message;
+      expect(message).toContain("cases[1].file must be a .txt file name");
+      expect(message).toContain(JSON.stringify(file));
+      // The reason, so the rule does not look arbitrary.
+      expect(message).toContain("git-ignored");
+      expect(message).toContain("puzzle text out of the repository");
+    }
+  });
+
+  test("any .txt name without a folder is fine", () => {
+    const cases: Case[] = [
+      { file: "example.txt" },
+      { file: "part 2 example.txt" },
+      { file: "edge-case_3.txt" },
+    ];
+    expect(validateCases(cases).ok).toBe(true);
+  });
+
   test("points at the entry that is wrong", () => {
     const messages = [
       validateCases(["example.txt"]),

@@ -22,6 +22,22 @@ export function watchCommand(
   return [bun, "--watch", "--no-clear-screen", script, ...args];
 }
 
+/**
+ * The environment for the watched process: everything this one has, plus the
+ * flag that tells it it is being watched. Without the flag it would start a
+ * watcher of its own, and that one another, for ever.
+ */
+export function watchEnv(
+  env: Record<string, string | undefined>,
+): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (value !== undefined) result[key] = value;
+  }
+  result[WATCH_ENV] = "1";
+  return result;
+}
+
 type Execve = (
   file: string,
   args: string[],
@@ -34,10 +50,7 @@ export async function startWatching(
   args: string[],
 ): Promise<void> {
   const command = watchCommand(process.execPath, script, args);
-  const env: Record<string, string> = { [WATCH_ENV]: "1" };
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && key !== WATCH_ENV) env[key] = value;
-  }
+  const env = watchEnv(process.env);
 
   // Preferred: become the watcher. With no parent process in between, Ctrl-C
   // and other signals reach it directly and nothing can be left running.

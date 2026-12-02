@@ -18,6 +18,28 @@ describe("decodeEntities", () => {
   test("leaves unknown entities and bare ampersands alone", () => {
     expect(decodeEntities("&bogus; R&D")).toBe("&bogus; R&D");
   });
+
+  test("decodes the comparison, arrow and punctuation entities puzzles use", () => {
+    expect(decodeEntities("&le;&ge;&ne;&rarr;&larr;&minus;&times;")).toBe(
+      "≤≥≠→←−×",
+    );
+    expect(decodeEntities("&hellip;&mdash;&ndash;")).toBe("…—–");
+    // A non-breaking space becomes an ordinary one: easier to read and search.
+    expect(decodeEntities("&nbsp;")).toBe(" ");
+  });
+
+  test("leaves a numeric entity that is not a character as written", () => {
+    // String.fromCodePoint throws a RangeError on these.
+    expect(decodeEntities("a &#99999999; b")).toBe("a &#99999999; b");
+    expect(decodeEntities("&#x110000;")).toBe("&#x110000;");
+    expect(decodeEntities("&#xFFFFFFFFFF;")).toBe("&#xFFFFFFFFFF;");
+    expect(decodeEntities(`&#${"9".repeat(400)};`)).toBe(
+      `&#${"9".repeat(400)};`,
+    );
+    // The last real code point still decodes.
+    expect(decodeEntities("&#x10FFFF;")).toBe("\u{10FFFF}");
+    expect(decodeEntities("&#127876;")).toBe("🎄");
+  });
 });
 
 describe("htmlToMarkdown", () => {
@@ -102,6 +124,99 @@ describe("htmlToMarkdown", () => {
     expect(
       md("<div><!-- hi --><p>Text</p><script>var x = 1;</script></div>"),
     ).toBe("Text");
+  });
+
+  test("scripts and styles are skipped whole, and the text after them is kept", () => {
+    // The "<b" in the code used to be read as a tag that swallowed the rest.
+    expect(
+      md(
+        "<p>Before.</p><script>if (a<b) { write('</p><p>'); }</script><p>After.</p>",
+      ),
+    ).toBe("Before.\n\nAfter.");
+    expect(
+      md(
+        '<p>One<style type="text/css">p > a<b { color: red }</style> two.</p><p>Three.</p>',
+      ),
+    ).toBe("One two.\n\nThree.");
+    expect(md("<p>A</p><SCRIPT>x<y</SCRIPT ><p>B</p>")).toBe("A\n\nB");
+  });
+
+  test("an inline code span holding only a space stays visible", () => {
+    expect(md("<p>Split on <code> </code> (a space).</p>")).toBe(
+      "Split on ` ` (a space).",
+    );
+    expect(md("<p>Tabs <code>\t\t</code> too.</p>")).toBe("Tabs ` ` too.");
+    expect(md("<p>An empty<code></code> span is dropped.</p>")).toBe(
+      "An empty span is dropped.",
+    );
+  });
+
+  test("blank lines inside a code block within a list item survive", () => {
+    expect(
+      md(
+        "<ul><li><p>Like so:</p><pre><code>a\n\n- b\n\n1. c\n</code></pre></li><li>Next</li></ul>",
+      ),
+    ).toBe(
+      [
+        "- Like so:",
+        "",
+        "  ```",
+        "  a",
+        "",
+        "  - b",
+        "",
+        "  1. c",
+        "  ```",
+        "- Next",
+      ].join("\n"),
+    );
+  });
+
+  test("two paragraphs in one list item stay two paragraphs", () => {
+    expect(
+      md(
+        "<ol><li><p>First.</p><p>- 5 is negative.</p><p>1. is one.</p></li></ol>",
+      ),
+    ).toBe(
+      ["1. First.", "", "   \\- 5 is negative.", "", "   1\\. is one."].join(
+        "\n",
+      ),
+    );
+  });
+
+  test("a nested list still sits directly under its item, and text after it is spaced", () => {
+    expect(md("<ul><li><p>A</p><ul><li>B</li></ul><p>C</p></li></ul>")).toBe(
+      ["- A", "  - B", "", "  C"].join("\n"),
+    );
+  });
+
+  test("a paragraph that starts like a heading, list or quote is escaped", () => {
+    expect(md("<p># not a heading</p>")).toBe("\\# not a heading");
+    expect(md("<p>### still not</p>")).toBe("\\### still not");
+    expect(md("<p>- not a list</p>")).toBe("\\- not a list");
+    expect(md("<p>+ not a list</p>")).toBe("\\+ not a list");
+    expect(md("<p>&gt; not a quote</p>")).toBe("\\> not a quote");
+    expect(md("<p>1. not a list</p>")).toBe("1\\. not a list");
+    expect(md("<p>12) not a list</p>")).toBe("12\\) not a list");
+    expect(md("<p>---</p>")).toBe("\\---");
+    // Every line of a paragraph can start a block, not just the first.
+    expect(md("<p>Rules:<br>- one<br>2. two</p>")).toBe(
+      "Rules:\n\\- one\n2\\. two",
+    );
+    // Text outside any <p> is a paragraph too.
+    expect(md("<div># loose text</div>")).toBe("\\# loose text");
+  });
+
+  test("ordinary paragraphs that merely contain those characters are untouched", () => {
+    expect(md("<p>-5 is negative, 3.5 is not whole, #1 wins.</p>")).toBe(
+      "-5 is negative, 3.5 is not whole, #1 wins.",
+    );
+    expect(md("<p>Day 1. Then - a dash, a # and a +.</p>")).toBe(
+      "Day 1. Then - a dash, a # and a +.",
+    );
+    expect(md("<h2>--- Day 1: Sorting Socks ---</h2>")).toBe(
+      "## Day 1: Sorting Socks",
+    );
   });
 });
 

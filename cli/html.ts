@@ -40,6 +40,9 @@ const NAMED_ENTITIES: Record<string, string> = {
   amp: "&",
   lt: "<",
   gt: ">",
+  le: "≤",
+  ge: "≥",
+  ne: "≠",
   quot: '"',
   apos: "'",
   nbsp: " ",
@@ -51,11 +54,20 @@ const NAMED_ENTITIES: Record<string, string> = {
   ldquo: "“",
   rdquo: "”",
   times: "×",
+  minus: "−",
+  rarr: "→",
+  larr: "←",
   copy: "©",
 };
 
+/** The highest code point Unicode has. */
+const MAX_CODE_POINT = 0x10ffff;
+
 /**
  * Replace HTML entities with the characters they stand for.
+ *
+ * Anything it does not recognise is left exactly as written, including a
+ * numeric entity that is not a real character (&#99999999;).
  *
  * @example
  * decodeEntities("a &lt; b &amp;&amp; c &#39;x&#x27;")   // "a < b && c 'x'"
@@ -64,9 +76,11 @@ export function decodeEntities(text: string): string {
   return text.replace(
     /&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([a-zA-Z][a-zA-Z0-9]*));/g,
     (whole, decimal?: string, hex?: string, name?: string) => {
-      if (decimal !== undefined) return String.fromCodePoint(Number(decimal));
-      if (hex !== undefined) return String.fromCodePoint(parseInt(hex, 16));
-      return (name !== undefined ? NAMED_ENTITIES[name] : undefined) ?? whole;
+      if (name !== undefined) return NAMED_ENTITIES[name] ?? whole;
+      const code =
+        decimal !== undefined ? Number(decimal) : parseInt(hex ?? "", 16);
+      // String.fromCodePoint throws on a number outside Unicode.
+      return code <= MAX_CODE_POINT ? String.fromCodePoint(code) : whole;
     },
   );
 }
@@ -81,14 +95,24 @@ function parseAttrs(source: string): Record<string, string> {
   return attrs;
 }
 
-/** Build a tree from HTML. Forgiving: unmatched closing tags are ignored. */
+/**
+ * Build a tree from HTML. Forgiving: unmatched closing tags are ignored.
+ *
+ * Scripts and styles are cut out first. Their contents are code, not markup,
+ * and a "<" in that code would otherwise be read as the start of a tag and
+ * swallow the text that follows.
+ */
 function parse(html: string): Node[] {
   const root: Element = { tag: "#root", attrs: {}, children: [] };
   const open: Element[] = [root];
+  const visible = html.replace(
+    /<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
+    "",
+  );
   const token =
     /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>|[^<]+|</g;
 
-  for (const match of html.matchAll(token)) {
+  for (const match of visible.matchAll(token)) {
     const [text, closing, name, attrSource] = match;
     const parent = open[open.length - 1];
 
@@ -140,10 +164,14 @@ function longestRun(text: string, char: string): number {
   return longest;
 }
 
-/** `code`, using more backticks if the code itself contains some. */
+/**
+ * `code`, using more backticks if the code itself contains some. A span that
+ * holds only whitespace is kept as one visible space: the text around it is
+ * usually talking about that space.
+ */
 function codeSpan(text: string): string {
   const code = text.replace(/\s+/g, " ");
-  if (code.trim() === "") return "";
+  if (code === "") return "";
   const ticks = "`".repeat(longestRun(code, "`") + 1);
   const padding = code.startsWith("`") || code.endsWith("`") ? " " : "";
   return `${ticks}${padding}${code}${padding}${ticks}`;
@@ -160,6 +188,17 @@ function escapeText(text: string): string {
   return text
     .replace(/[\\`*<]/g, "\\$&")
     .replace(/(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])/g, "\\_");
+}
+
+/**
+ * Stop the start of a paragraph line from being read as a heading, a list
+ * item or a quote: "# x" -> "\# x", "- x" -> "\- x", "1. x" -> "1\. x".
+ */
+function escapeBlockStart(text: string): string {
+  return text
+    .replace(/^(#{1,6}|-+|\+)(?=\s|$)/gm, "\\$1")
+    .replace(/^>/gm, "\\>")
+    .replace(/^(\d+)([.)])(?=\s|$)/gm, "$1\\$2");
 }
 
 /** Wrap text in a marker, keeping surrounding spaces outside it. */
@@ -226,6 +265,13 @@ function tidy(inline: string): string {
   return inline.replace(/ *\n */g, "\n").trim();
 }
 
+/** One rendered block. `isList` lets a list item place a nested list snugly. */
+type Block = { markdown: string; isList: boolean };
+
+function joinBlocks(blocks: Block[]): string {
+  return blocks.map((block) => block.markdown).join("\n\n");
+}
+
 function renderList(list: Element, baseUrl: string): string {
   const items = list.children.filter(
     (child): child is Element =>
@@ -235,22 +281,38 @@ function renderList(list: Element, baseUrl: string): string {
     .map((item, index) => {
       const bullet = list.tag === "ol" ? `${index + 1}. ` : "- ";
       const indent = " ".repeat(bullet.length);
-      const body = renderBlocks(item.children, baseUrl).join("\n\n");
-      // A nested list sits directly under its item, without a blank line.
-      const compact = body.replace(/\n\n(?=\s*(?:- |\d+\. ))/g, "\n");
-      return bullet + compact.replaceAll("\n", `\n${indent}`);
+
+      // Blocks inside an item are separated by a blank line, except a nested
+      // list, which sits directly under the text it belongs to.
+      let body = "";
+      for (const block of renderBlocks(item.children, baseUrl)) {
+        const gap = body === "" ? "" : block.isList ? "\n" : "\n\n";
+        body += gap + block.markdown;
+      }
+
+      const lines = body.split("\n");
+      return (
+        bullet +
+        lines
+          .map((line, i) => (i === 0 || line === "" ? line : indent + line))
+          .join("\n")
+      );
     })
     .join("\n");
 }
 
 /** Render nodes as a list of Markdown blocks (paragraphs, headings, ...). */
-function renderBlocks(nodes: Node[], baseUrl: string): string[] {
-  const out: string[] = [];
-  let inlineRun: Node[] = [];
+function renderBlocks(nodes: Node[], baseUrl: string): Block[] {
+  const out: Block[] = [];
+  const add = (markdown: string, isList = false) => {
+    if (markdown !== "") out.push({ markdown, isList });
+  };
+  const paragraph = (inline: Node[]) =>
+    add(escapeBlockStart(tidy(renderInline(inline, baseUrl))));
 
+  let inlineRun: Node[] = [];
   const flush = () => {
-    const text = tidy(renderInline(inlineRun, baseUrl));
-    if (text !== "") out.push(text);
+    paragraph(inlineRun);
     inlineRun = [];
   };
 
@@ -273,31 +335,27 @@ function renderBlocks(nodes: Node[], baseUrl: string): string[] {
         const title = tidy(renderInline(node.children, baseUrl))
           .replace(/^-+\s*/, "")
           .replace(/\s*-+$/, "");
-        if (title !== "") out.push(`${"#".repeat(level)} ${title}`);
+        if (title !== "") add(`${"#".repeat(level)} ${title}`);
         break;
       }
-      case "p": {
-        const text = tidy(renderInline(node.children, baseUrl));
-        if (text !== "") out.push(text);
+      case "p":
+        paragraph(node.children);
         break;
-      }
       case "pre":
-        out.push(codeFence(textContent(node.children)));
+        add(codeFence(textContent(node.children)));
         break;
       case "ul":
-      case "ol": {
-        const list = renderList(node, baseUrl);
-        if (list !== "") out.push(list);
+      case "ol":
+        add(renderList(node, baseUrl), true);
         break;
-      }
       case "hr":
-        out.push("---");
+        add("---");
         break;
-      case "blockquote": {
-        const quoted = renderBlocks(node.children, baseUrl).join("\n\n");
-        if (quoted !== "") out.push(quoted.replace(/^/gm, "> "));
+      case "blockquote":
+        add(
+          joinBlocks(renderBlocks(node.children, baseUrl)).replace(/^/gm, "> "),
+        );
         break;
-      }
       default:
         out.push(...renderBlocks(node.children, baseUrl));
     }
@@ -315,7 +373,7 @@ function renderBlocks(nodes: Node[], baseUrl: string): string[] {
  * // "Add `1` and **two**."
  */
 export function htmlToMarkdown(html: string, baseUrl: string): string {
-  return renderBlocks(parse(html), baseUrl).join("\n\n");
+  return joinBlocks(renderBlocks(parse(html), baseUrl));
 }
 
 export type PuzzleMarkdown = {

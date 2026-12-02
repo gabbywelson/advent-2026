@@ -173,7 +173,7 @@ bun run check          Biome lint and format check, whole repo
 `bun aoc help` is authoritative for flags, marks and the default day. What it does not tell you:
 
 - A failing or throwing example holds back `input.txt` for that part (`○`). `-i` runs it anyway.
-- `?` and `-` are not failures. The exit code is 1 only for `✖`, `!`, a load error or a usage error.
+- `?` and `-` are not failures. A run exits 1 only for `✖`, `!`, a load error or a usage error. `fetch` exits 1 for a locked day, a failed download or a rejected cookie, and 0 when the only gap is an input the user pastes by hand.
 - `-w` never exits. It is for the user's terminal; run plain `bun aoc NN` yourself.
 - A stack trace may show only the innermost function, because tail calls drop their frame.
 - `bun run fix` rewrites files under `days/` too. Format your own work with `bunx biome check --write cli lib`, and report a `bun run check` failure under `days/` to the user instead of fixing it.

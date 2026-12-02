@@ -41,9 +41,13 @@ export type RunOptions = {
  * `bun --watch` only watches files that were imported. For the same reason a
  * missing file is created empty first: a file that does not exist at startup
  * would never be watched, so pasting into it later would not trigger a re-run.
+ * `created` collects the paths made that way, so the result line can say so.
  */
-async function loadText(path: string): Promise<string> {
-  if (!existsSync(path)) writeFileSync(path, "");
+async function loadText(path: string, created: Set<string>): Promise<string> {
+  if (!existsSync(path)) {
+    writeFileSync(path, "");
+    created.add(path);
+  }
   const module: { default: string } = await import(path, {
     with: { type: "text" },
   });
@@ -59,25 +63,43 @@ function isAnswer(value: unknown): value is Answer {
   );
 }
 
+/** Why a case with nothing in its file was skipped, and what to do about it. */
+function emptyFileReason(
+  testCase: Case,
+  day: number,
+  wasCreated: boolean,
+): string {
+  const start = wasCreated ? "did not exist, created it empty" : "empty";
+  if (isInputCase(testCase)) {
+    return `${start}: run \`bun aoc fetch ${day}\` or paste your puzzle input into it`;
+  }
+  return wasCreated
+    ? `${start}: paste into it or fix the name in \`cases\``
+    : `${start}: paste the example from the puzzle text into it`;
+}
+
 /** Run one part against one file and say what happened. Never throws. */
 async function runCase(
   solve: unknown,
   part: Part,
   testCase: Case,
-  dir: string,
+  day: { dir: string; number: number; createdFiles: Set<string> },
 ): Promise<Outcome> {
+  const path = join(day.dir, testCase.file);
   let input: string;
   try {
-    input = await loadText(join(dir, testCase.file));
+    input = await loadText(path, day.createdFiles);
   } catch (error) {
     return { kind: "threw", error, ms: 0 };
   }
 
-  if (input === "") {
-    const reason = isInputCase(testCase)
-      ? "empty: run `bun aoc fetch` or paste your puzzle input into it"
-      : "empty: paste the example from the puzzle text into it";
-    return { kind: "skipped", reason };
+  // Only spaces and newlines is as good as empty: there is nothing to solve.
+  if (input.trim() === "") {
+    const wasCreated = day.createdFiles.has(path);
+    return {
+      kind: "skipped",
+      reason: emptyFileReason(testCase, day.number, wasCreated),
+    };
   }
 
   if (typeof solve !== "function") return { kind: "todo" };
@@ -164,6 +186,8 @@ export async function runDay(
     INPUT_FILE.length,
     ...checked.cases.map((testCase) => testCase.file.length),
   );
+  // Files this run had to create, so both parts report them the same way.
+  const createdFiles = new Set<string>();
   let failed = false;
 
   for (const part of parts) {
@@ -182,7 +206,11 @@ export async function runDay(
             kind: "skipped",
             reason: "fix the example first (-i to run anyway)",
           }
-        : await runCase(solution[`part${part}`], part, testCase, dir);
+        : await runCase(solution[`part${part}`], part, testCase, {
+            dir,
+            number: day,
+            createdFiles,
+          });
 
       write(formatResult(testCase.file, outcome, { paint, root, fileWidth }));
 

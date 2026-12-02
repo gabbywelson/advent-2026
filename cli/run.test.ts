@@ -3,12 +3,14 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pad } from "./days.ts";
 import { painter } from "./format.ts";
 import { type RunOptions, runDay } from "./run.ts";
 
@@ -35,7 +37,8 @@ async function runWith(
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "aoc-run-")));
   roots.push(root);
-  const dir = join(root, "days", "01");
+  const day = overrides.day ?? 1;
+  const dir = join(root, "days", pad(day));
   mkdirSync(dir, { recursive: true });
   for (const [name, content] of Object.entries(files)) {
     writeFileSync(join(dir, name), content);
@@ -45,7 +48,7 @@ async function runWith(
   const result = await runDay({
     root,
     year: 2026,
-    day: 1,
+    day,
     mode: "all",
     paint: painter(false),
     write: (text) => lines.push(...text.split("\n")),
@@ -248,6 +251,23 @@ describe("runDay", () => {
     expect(output).toContain("  ✔ example.txt  7  (time)");
   });
 
+  test("a number too big to be exact is flagged on its line", async () => {
+    const { failed, output } = await runWith({
+      "solution.ts": `
+        export const cases = [{ file: "example.txt" }];
+        export function part1() { return 2 ** 53 + 2; }
+        export function part2() { return 2n ** 53n + 2n; }`,
+      "example.txt": "x\n",
+    });
+
+    expect(failed).toBe(false);
+    expect(output).toContain(
+      "  ? example.txt  9007199254740994  (time)  past 2^53, precision is lost; use BigInt",
+    );
+    // The same value as a bigint is exact, so it gets no note.
+    expect(output).toContain("  ? example.txt  9007199254740994  (time)");
+  });
+
   test("returning something that is not an answer is flagged", async () => {
     const { failed, output } = await runWith({
       "solution.ts": `
@@ -262,21 +282,68 @@ describe("runDay", () => {
     expect(output.join("\n")).toContain("part2 returned null");
   });
 
-  test("an empty file is skipped with a hint, and a missing one is created", async () => {
-    const { failed, output, dir } = await runWith({
+  test("an empty file is skipped with a hint that names the day", async () => {
+    const { failed, output } = await runWith(
+      {
+        "solution.ts": `
+          export const cases = [{ file: "example.txt", part1: 1 }, { file: "input.txt" }];
+          ${SOLVER}`,
+        "example.txt": "\n",
+        "input.txt": "",
+      },
+      { day: 20 },
+    );
+
+    expect(failed).toBe(false);
+    // Plain `bun aoc fetch` would fetch the default day, not this one.
+    expect(output.slice(2, 5)).toEqual([
+      "Part 1",
+      "  ○ example.txt  empty: paste the example from the puzzle text into it",
+      "  ○ input.txt    empty: run `bun aoc fetch 20` or paste your puzzle input into it",
+    ]);
+  });
+
+  test("a file holding only whitespace counts as empty", async () => {
+    const { failed, output } = await runWith({
       "solution.ts": `
         export const cases = [{ file: "example.txt", part1: 1 }, { file: "input.txt" }];
-        ${SOLVER}`,
-      "example.txt": "\n",
+        export function part1() { throw new Error("must not run on an empty file"); }
+        export function part2() { return undefined; }`,
+      "example.txt": "  \n\t\n \r\n",
+      "input.txt": " ",
     });
 
     expect(failed).toBe(false);
     expect(output.slice(2, 5)).toEqual([
       "Part 1",
       "  ○ example.txt  empty: paste the example from the puzzle text into it",
-      "  ○ input.txt    empty: run `bun aoc fetch` or paste your puzzle input into it",
+      "  ○ input.txt    empty: run `bun aoc fetch 1` or paste your puzzle input into it",
     ]);
+  });
+
+  test("a case file that does not exist is created empty, and the line says so", async () => {
+    const { failed, output, dir } = await runWith({
+      "solution.ts": `
+        export const cases = [
+          { file: "example.txt", part1: 2 },
+          { file: "exmaple2.txt", part1: 1 },
+          { file: "input.txt" },
+        ];
+        ${SOLVER}`,
+      "example.txt": "a\nb\n",
+    });
+
+    expect(failed).toBe(false);
+    // Both parts say it, although only the first one did the creating.
+    for (const part of ["Part 1", "Part 2"]) {
+      const at = output.indexOf(part);
+      expect(output.slice(at + 2, at + 4)).toEqual([
+        "  ○ exmaple2.txt  did not exist, created it empty: paste into it or fix the name in `cases`",
+        "  ○ input.txt     did not exist, created it empty: run `bun aoc fetch 1` or paste your puzzle input into it",
+      ]);
+    }
     // Created so that watch mode can notice when it gets filled in.
+    expect(readFileSync(join(dir, "exmaple2.txt"), "utf8")).toBe("");
     expect(existsSync(join(dir, "input.txt"))).toBe(true);
   });
 
