@@ -1,0 +1,3 @@
+[run]
+# Do not echo "$ bun cli/aoc.ts ..." before every `bun aoc` run.
+silent = true

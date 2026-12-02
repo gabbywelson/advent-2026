@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Secrets and local environment (the session cookie lives in .env)
+.env
+.env.*
+!.env.example
+
+# Advent of Code asks that puzzle text and personal inputs are not published.
+# Example inputs are part of the puzzle text, so they stay local too.
+days/**/*.txt
+days/**/puzzle.md
+
+# Per-machine Claude Code settings
+.claude/settings.local.json
+
+# OS and editor cruft
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+*.log
+*.tsbuildinfo

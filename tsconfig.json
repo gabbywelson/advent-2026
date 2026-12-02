@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "lib": ["ESNext"],
+    "module": "Preserve",
+    "moduleResolution": "bundler",
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "types": ["bun"],
+    "skipLibCheck": true,
+
+    "strict": true,
+    // Turning this on is a reasonable "harder mode": every arr[i] becomes T | undefined.
+    "noUncheckedIndexedAccess": false,
+
+    "paths": {
+      "@lib/*": ["./lib/*"]
+    }
+  },
+  "include": ["cli", "lib", "days"]
+}
